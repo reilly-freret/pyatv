@@ -322,26 +322,26 @@ class CompanionAPI(
         :param end_y: Endi x coordinate
         :param duration_ms: Time in milliseconds to reach the end coordinates
         """
-        end_time = time.time_ns() + duration_ms * 1000000
-        x: float = float(start_x)
-        y: float = float(start_y)
-        await self.hid_event(int(x), int(y), TouchAction.Press)
-        sleep_time = float(TOUCHPAD_DELAY_MS / 1000)
-        current_time = time.time_ns()
-        while current_time < end_time:
-            x = x + float(end_x - x) * TOUCHPAD_DELAY_MS * 1000000 / (
-                end_time - current_time
-            )
-            y = y + float(end_y - y) * TOUCHPAD_DELAY_MS * 1000000 / (
-                end_time - current_time
-            )
-            x = max(x, 0)
-            y = max(y, 0)
-            x = min(x, TOUCHPAD_WIDTH)
-            y = min(y, TOUCHPAD_HEIGHT)
-            await self.hid_event(int(x), int(y), TouchAction.Hold)
+        duration_ms = max(duration_ms, TOUCHPAD_DELAY_MS)
+        steps = max(2, (duration_ms + TOUCHPAD_DELAY_MS - 1) // TOUCHPAD_DELAY_MS)
+        sleep_time = float(duration_ms / steps / 1000.0)
+
+        start_x = max(0, min(start_x, int(TOUCHPAD_WIDTH)))
+        start_y = max(0, min(start_y, int(TOUCHPAD_HEIGHT)))
+        end_x = max(0, min(end_x, int(TOUCHPAD_WIDTH)))
+        end_y = max(0, min(end_y, int(TOUCHPAD_HEIGHT)))
+
+        await self.hid_event(start_x, start_y, TouchAction.Press)
+        await asyncio.sleep(sleep_time)
+
+        for step in range(1, steps + 1):
+            # Send deterministic interpolation points independent of event loop jitter.
+            progress = step / steps
+            x = int(start_x + (end_x - start_x) * progress)
+            y = int(start_y + (end_y - start_y) * progress)
+            await self.hid_event(x, y, TouchAction.Hold)
             await asyncio.sleep(sleep_time)
-            current_time = time.time_ns()
+
         await self.hid_event(end_x, end_y, TouchAction.Release)
 
     async def action(self, x: int, y: int, mode: TouchAction):
